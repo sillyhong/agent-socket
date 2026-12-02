@@ -77,7 +77,30 @@ npm run dev
 
 ## 4. 腾讯云：Node 服务与 PM2
 
-先把本项目部署到腾讯云。以下路径请替换为服务器上的真实项目目录：
+### SSH 部署到已有服务
+
+在 Mac 的项目目录创建 `config/.env`（该文件已被 Git 忽略），填写部署配置：
+
+```bash
+DEPLOY_HOST='root@your-server'
+DEPLOY_SSH_KEY="$HOME/.ssh/your-key"
+DEPLOY_PATH='/root/project/agent-socket'
+DEPLOY_PM2_NAME='local-socket-codex-bridge'
+DEPLOY_NODE_BIN='/opt/node-v24.23.0-linux-x64/bin'
+# DEPLOY_PORT=22
+```
+
+确认服务器 SSH 主机密钥已加入本机 `known_hosts`，并且目标目录、Node、PM2 服务及其环境变量已配置好，然后执行：
+
+```bash
+npm run deploy:ssh
+```
+
+命令上传当前工作区中 Git 已跟踪或未被忽略的 `server`、`public` 和 npm 清单文件，并通过 SSH 同步 `config/.env` 到服务器相同路径（权限为 600）。配置文件采用 shell 语法；SSH 私钥文件不会上传。服务器在临时目录安装生产依赖，备份现有文件后更新并重启 PM2，最后检查本机 8787 端口的健康接口。部署失败会尝试恢复备份。PM2 现有环境变量会保留，上传配置不会自动改变运行中服务的环境变量。完成后可访问 `/agent-socket/api/health` 检查 Mac 反向桥接是否就绪。
+
+### 首次手动部署
+
+也可手动把本项目部署到腾讯云。以下路径请替换为服务器上的真实项目目录：
 
 ```bash
 cd /www/wwwroot/agent-socket
