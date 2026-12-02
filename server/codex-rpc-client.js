@@ -79,11 +79,21 @@ export class CodexRpcClient extends EventEmitter {
     const message = { jsonrpc: "2.0", id, method, params };
 
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, socket });
+      const timeoutMs = ["initialize", "thread/list", "model/list"].includes(method) ? 20000 : 0;
+      const timer = timeoutMs ? setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`Codex ${method} request timed out`));
+      }, timeoutMs) : null;
+      const finish = (callback) => (value) => {
+        if (timer) clearTimeout(timer);
+        callback(value);
+      };
+      this.pending.set(id, { resolve: finish(resolve), reject: finish(reject), socket });
       try {
         this.#write(message, socket);
       } catch (error) {
         this.pending.delete(id);
+        if (timer) clearTimeout(timer);
         reject(error);
       }
     });

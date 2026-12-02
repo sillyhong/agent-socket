@@ -261,7 +261,7 @@ async function handleClientMessage(ws, message) {
     }
 
     case "session.list": {
-      const { sessions, error } = await listSessions();
+      const { sessions, error } = await listSessions((sessions) => send(ws, "sessions", { sessions }));
       send(ws, "sessions", { sessions });
       if (error) send(ws, "error", { message: error });
       return;
@@ -402,21 +402,13 @@ async function sendBootstrap(ws) {
     return;
   }
 
+  send(ws, "bootstrap", { ready: codex.ready, workspaceRoot, sessions: null, error: null });
   try {
-    const { sessions, error } = await listSessions();
-    send(ws, "bootstrap", {
-      ready: codex.ready,
-      workspaceRoot,
-      sessions,
-      error
-    });
+    const { sessions, error } = await listSessions((sessions) => send(ws, "sessions", { sessions }));
+    send(ws, "sessions", { sessions });
+    if (error) send(ws, "error", { message: error });
   } catch (error) {
-    send(ws, "bootstrap", {
-      ready: codex.ready,
-      workspaceRoot,
-      sessions: null,
-      error: error.message || "Failed to load conversation history"
-    });
+    send(ws, "error", { message: error.message || "Failed to load conversation history" });
   }
 }
 
@@ -431,7 +423,7 @@ async function pushSessions(targetWs = null) {
   if (error) broadcast("error", { message: error });
 }
 
-async function listSessions() {
+async function listSessions(onPage = null) {
   const threads = [];
   const seenCursors = new Set();
   let cursor = null;
@@ -466,6 +458,10 @@ async function listSessions() {
 
     threads.push(...response.data);
     cursor = response.nextCursor || null;
+    if (onPage && cursor) onPage(threads.map((thread) => {
+      const runtime = ensureThreadRuntime(thread.id);
+      return normalizeThreadSummary(thread, runtime.activeTurnId);
+    }));
     if (!cursor) break;
   }
 

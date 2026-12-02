@@ -131,16 +131,19 @@ async function isReady(url) {
 
 function connectBridgeOnce() {
   const local = new WebSocket(localAppServerUrl, {
-    headers: localAppServerToken ? { Authorization: `Bearer ${localAppServerToken}` } : undefined
+    headers: localAppServerToken ? { Authorization: `Bearer ${localAppServerToken}` } : undefined,
+    handshakeTimeout: 10000
   });
   activeLocalSocket = local;
   let bridge;
 
   return new Promise((resolve, reject) => {
     let settled = false;
+    let heartbeat;
     const finish = (error, result) => {
       if (settled) return;
       settled = true;
+      clearInterval(heartbeat);
       local.close();
       bridge?.close();
       if (activeLocalSocket === local) activeLocalSocket = null;
@@ -153,13 +156,26 @@ function connectBridgeOnce() {
 
     local.once("open", () => {
       bridge = new WebSocket(bridgeUrl, {
-        headers: { Authorization: `Bearer ${bridgeToken}` }
+        headers: { Authorization: `Bearer ${bridgeToken}` },
+        handshakeTimeout: 10000
       });
       activeBridgeSocket = bridge;
       bridge.once("close", (code, reason) => finish(null, { source: "cloud", code, reason: reason.toString() }));
 
       bridge.once("open", () => {
         console.log(`Reverse tunnel established to ${bridgeEndpoint.host}`);
+        let localAlive = true;
+        let bridgeAlive = true;
+        local.on("pong", () => { localAlive = true; });
+        bridge.on("pong", () => { bridgeAlive = true; });
+        heartbeat = setInterval(() => {
+          if (!localAlive) return local.terminate();
+          if (!bridgeAlive) return bridge.terminate();
+          localAlive = false;
+          bridgeAlive = false;
+          local.ping();
+          bridge.ping();
+        }, 15000);
         local.on("message", (data, isBinary) => {
           if (bridge.readyState === WebSocket.OPEN) bridge.send(data, { binary: isBinary });
         });
