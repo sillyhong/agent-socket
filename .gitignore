@@ -8,3 +8,10 @@ node_modules
 dist
 coverage
 
+/.pnpm-store/
+/.pnpm-cache/
+
+# Local credentials
+.env
+.env.*
+!.env.example

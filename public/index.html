@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Codex Local Socket Chat</title>
-    <link rel="stylesheet" href="./styles.css?v=mobile-session-header-fab-20261011-2" />
+    <link rel="stylesheet" href="./styles.css?v=mobile-model-sheet-20261128-2" />
   </head>
   <body>
     <div class="app-shell">
@@ -39,7 +39,6 @@
             <h2 id="sessionTitle">选择或创建会话</h2>
           </div>
           <div class="topbar-actions">
-            <button id="mobileProjectsBtn" class="ghost-btn mobile-only" aria-label="打开项目列表">项目</button>
             <div id="connectionBadge" class="badge badge-warn">连接中</div>
             <div id="sessionBadge" class="badge">空闲</div>
           </div>
@@ -59,6 +58,24 @@
 
         <footer class="composer glass">
           <div id="banner" class="banner hidden"></div>
+          <div class="model-picker">
+            <label for="modelSelect">模型</label>
+            <select id="modelSelect" aria-label="选择 Codex 模型" disabled>
+              <option value="">后端默认</option>
+            </select>
+            <button
+              id="mobileModelBtn"
+              class="mobile-model-trigger"
+              type="button"
+              aria-label="选择 Codex 模型"
+              aria-haspopup="dialog"
+              aria-expanded="false"
+              disabled
+            >
+              <span id="mobileModelLabel">模型加载中…</span>
+              <span class="mobile-model-chevron" aria-hidden="true">⌄</span>
+            </button>
+          </div>
           <textarea
             id="composerInput"
             placeholder="给 Codex 发任务，或继续追问..."
@@ -72,6 +89,23 @@
         </footer>
       </main>
 
+      <dialog id="mobileModelDialog" class="model-picker-dialog" aria-labelledby="mobileModelDialogTitle">
+        <div class="model-picker-dialog-content">
+          <header class="model-picker-dialog-header">
+            <h2 id="mobileModelDialogTitle">选择模型</h2>
+            <button id="closeModelDialogBtn" class="icon-btn" type="button" aria-label="关闭模型列表">×</button>
+          </header>
+          <div id="mobileModelOptions" class="mobile-model-options" role="group" aria-label="Codex 模型"></div>
+        </div>
+      </dialog>
+
+      <button
+        id="mobileProjectsBtn"
+        class="ghost-btn mobile-only mobile-projects-fab"
+        aria-label="打开项目列表"
+        aria-expanded="false"
+        title="打开项目列表"
+      >项目</button>
       <button id="mobileOutlineBtn" class="ghost-btn mobile-only mobile-history-fab" aria-label="打开对话目录" title="打开右侧对话目录">目录</button>
       <button id="drawerBackdrop" class="drawer-backdrop hidden" aria-label="关闭侧栏"></button>
 
@@ -87,6 +121,6 @@
       </aside>
     </div>
 
-    <script type="module" src="./app.js?v=mobile-history-fix-20261011-1"></script>
+    <script type="module" src="./app.js?v=mobile-model-sheet-20261128-2"></script>
   </body>
 </html>

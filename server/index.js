@@ -254,6 +254,12 @@ function wireCodexNotifications() {
 
 async function handleClientMessage(ws, message) {
   switch (message.type) {
+    case "models.list": {
+      const { models, defaultModel } = await getAvailableModels();
+      send(ws, "models", { models, defaultModel });
+      return;
+    }
+
     case "session.list": {
       const { sessions, error } = await listSessions();
       send(ws, "sessions", { sessions });
@@ -262,12 +268,12 @@ async function handleClientMessage(ws, message) {
     }
 
     case "session.create": {
-      const defaultModel = await getSupportedDefaultModel();
+      const selectedModel = await resolveSelectedModel(message.model);
       const thread = await codex.startThread({
         cwd: config.cwd,
         approvalPolicy: config.approvalPolicy,
         sandbox: config.sandboxMode,
-        model: defaultModel,
+        ...(selectedModel ? { model: selectedModel } : {}),
         serviceName: config.serviceName
       });
       resumedThreads.set(thread.thread.id, Promise.resolve(thread));
@@ -289,6 +295,7 @@ async function handleClientMessage(ws, message) {
       const text = String(message.text || "").trim();
       if (!text) return;
 
+      const selectedModel = await resolveSelectedModel(message.model);
       const defaultModel = await getSupportedDefaultModel();
       let threadId = message.sessionId;
       let modelOverride = null;
@@ -297,7 +304,7 @@ async function handleClientMessage(ws, message) {
           cwd: config.cwd,
           approvalPolicy: config.approvalPolicy,
           sandbox: config.sandboxMode,
-          model: defaultModel,
+          ...(selectedModel ? { model: selectedModel } : {}),
           serviceName: config.serviceName
         });
         threadId = thread.thread.id;
@@ -308,12 +315,12 @@ async function handleClientMessage(ws, message) {
         });
         await pushSessions();
       } else {
-        const resumed = await resumeOrForkThread(threadId, ws, defaultModel);
+        const resumed = await resumeOrForkThread(threadId, ws, selectedModel || defaultModel);
         threadId = resumed.threadId;
         modelOverride = resumed.modelOverride;
       }
 
-      if (modelOverride) {
+      if (modelOverride && !selectedModel) {
         send(ws, "status", {
           level: "info",
           message: `此会话模型与网页账户不兼容，网页已切换到 ${modelOverride}。`
@@ -344,9 +351,9 @@ async function handleClientMessage(ws, message) {
       };
 
       try {
-        await codex.startTurn({ ...turnParams, ...(modelOverride ? { model: modelOverride } : {}) });
+        await codex.startTurn({ ...turnParams, ...((selectedModel || modelOverride) ? { model: selectedModel || modelOverride } : {}) });
       } catch (error) {
-        if (modelOverride || !isUnsupportedModelError(error)) throw error;
+        if (selectedModel || modelOverride || !defaultModel || !isUnsupportedModelError(error)) throw error;
         await codex.startTurn({ ...turnParams, model: defaultModel });
         send(ws, "status", {
           level: "info",
@@ -500,29 +507,47 @@ async function resumeThread(threadId) {
   return resumePromise;
 }
 
-async function getSupportedDefaultModel() {
+async function getAvailableModels() {
   if (!availableModelsPromise) {
-    availableModelsPromise = codex.listModels({ limit: 100 }).then((response) => {
-      const models = Array.isArray(response.data) ? response.data.filter((model) => model.model && !model.hidden) : [];
-      console.log("🚀 ~ getSupportedDefaultModel ~ models:", models)
-      const selected = models.find((model) => model.model === "gpt-5.6-luna")
-        || models.find((model) => model.isDefault)
-        || models[0];
-      if (!selected) throw new Error("Codex 当前账户没有可用模型");
-      return { name: selected.model, models: new Set(models.map((model) => model.model)) };
-    }).catch((error) => {
+    availableModelsPromise = (async () => {
+      const models = [];
+      const seenCursors = new Set();
+      let cursor = null;
+      do {
+        if (cursor && seenCursors.has(cursor)) throw new Error("模型列表分页出现重复游标");
+        if (cursor) seenCursors.add(cursor);
+        const response = await codex.listModels({ limit: 100, ...(cursor ? { cursor } : {}) });
+        if (!Array.isArray(response.data)) throw new Error("模型列表响应无效");
+        models.push(...response.data.filter((model) => model.model && !model.hidden).map((model) => ({
+          model: model.model,
+          displayName: model.displayName || model.model,
+          isDefault: Boolean(model.isDefault)
+        })));
+        cursor = response.nextCursor || null;
+      } while (cursor);
+      return { models, defaultModel: models.find((model) => model.isDefault)?.model || null };
+    })().catch((error) => {
       availableModelsPromise = null;
       throw error;
     });
   }
+  return availableModelsPromise;
+}
 
-  const { name } = await availableModelsPromise;
-  return name;
+async function getSupportedDefaultModel() {
+  return (await getAvailableModels()).defaultModel;
 }
 
 async function getAvailableModelNames() {
-  if (!availableModelsPromise) await getSupportedDefaultModel();
-  return (await availableModelsPromise).models;
+  return new Set((await getAvailableModels()).models.map((model) => model.model));
+}
+
+async function resolveSelectedModel(model) {
+  if (model == null || model === "") return null;
+  if (typeof model !== "string" || !(await getAvailableModelNames()).has(model)) {
+    throw new Error("所选模型不在当前 Codex 模型列表中，请刷新后重试");
+  }
+  return model;
 }
 
 async function resumeOrForkThread(threadId, targetWs, defaultModel) {
@@ -535,7 +560,7 @@ async function resumeOrForkThread(threadId, targetWs, defaultModel) {
     };
   } catch (error) {
     if (isUnsupportedModelError(error)) {
-      const resumed = await codex.resumeThread({ threadId, model: defaultModel });
+      const resumed = await codex.resumeThread({ threadId, ...(defaultModel ? { model: defaultModel } : {}) });
       resumedThreads.set(threadId, Promise.resolve(resumed));
       return { threadId, modelOverride: defaultModel };
     }
@@ -549,7 +574,7 @@ async function resumeOrForkThread(threadId, targetWs, defaultModel) {
     const fork = await codex.forkThread({
       threadId,
       threadSource: config.serviceName,
-      model: defaultModel
+      ...(defaultModel ? { model: defaultModel } : {})
     });
     const forkedThreadId = fork.thread?.id;
     if (!forkedThreadId) {

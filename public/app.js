@@ -25,6 +25,11 @@ const connectionBadgeEl = document.querySelector("#connectionBadge");
 const sessionBadgeEl = document.querySelector("#sessionBadge");
 const bannerEl = document.querySelector("#banner");
 const inputEl = document.querySelector("#composerInput");
+const modelSelectEl = document.querySelector("#modelSelect");
+const mobileModelBtnEl = document.querySelector("#mobileModelBtn");
+const mobileModelLabelEl = document.querySelector("#mobileModelLabel");
+const mobileModelDialogEl = document.querySelector("#mobileModelDialog");
+const mobileModelOptionsEl = document.querySelector("#mobileModelOptions");
 const sendBtnEl = document.querySelector("#sendBtn");
 const newSessionBtnEl = document.querySelector("#newSessionBtn");
 const interruptBtnEl = document.querySelector("#interruptBtn");
@@ -40,6 +45,16 @@ interruptBtnEl.addEventListener("click", interruptSession);
 deleteBtnEl.addEventListener("click", deleteSession);
 document.querySelector("#toggleSidebarBtn").addEventListener("click", toggleSidebar);
 document.querySelector("#toggleOutlineBtn").addEventListener("click", toggleOutline);
+mobileModelBtnEl.addEventListener("click", () => {
+  mobileModelDialogEl.showModal();
+  mobileModelBtnEl.setAttribute("aria-expanded", "true");
+});
+document.querySelector("#closeModelDialogBtn").addEventListener("click", () => mobileModelDialogEl.close());
+mobileModelDialogEl.addEventListener("click", (event) => {
+  if (event.target === mobileModelDialogEl) mobileModelDialogEl.close();
+});
+mobileModelDialogEl.addEventListener("close", () => mobileModelBtnEl.setAttribute("aria-expanded", "false"));
+modelSelectEl.addEventListener("change", updateMobileModelPicker);
 document.querySelector("#mobileProjectsBtn").addEventListener("click", () => {
   appShellEl.classList.remove("mobile-outline-open");
   const isOpen = appShellEl.classList.toggle("mobile-sidebar-open");
@@ -109,6 +124,8 @@ function connect() {
 
   state.ws.addEventListener("close", () => {
     state.connected = false;
+    modelSelectEl.disabled = true;
+    mobileModelBtnEl.disabled = true;
     renderConnection();
     showBanner("连接已断开，正在重连...");
     setTimeout(connect, 1200);
@@ -134,6 +151,38 @@ function onServerMessage(message) {
     }
     renderSessions();
     renderConnection();
+    if (payload.ready) send({ type: "models.list" });
+    return;
+  }
+
+  if (type === "models") {
+    const previous = modelSelectEl.value;
+    modelSelectEl.replaceChildren();
+    mobileModelOptionsEl.replaceChildren();
+    const defaultOption = document.createElement("option");
+    defaultOption.value = "";
+    defaultOption.textContent = "后端默认（当前会话配置）";
+    modelSelectEl.appendChild(defaultOption);
+    appendMobileModelOption("", defaultOption.textContent);
+    for (const model of payload.models || []) {
+      const option = document.createElement("option");
+      option.value = model.model;
+      option.textContent = model.displayName === model.model ? model.model : `${model.displayName}（${model.model}）`;
+      modelSelectEl.appendChild(option);
+      appendMobileModelOption(model.model, option.textContent);
+    }
+    if (previous && ![...modelSelectEl.options].some((option) => option.value === previous)) {
+      const unavailable = document.createElement("option");
+      unavailable.value = previous;
+      unavailable.textContent = `${previous}（当前不可用，请重新选择）`;
+      modelSelectEl.appendChild(unavailable);
+      appendMobileModelOption(previous, unavailable.textContent);
+      showBanner("之前选择的模型不在当前模型列表中，请重新选择。");
+    }
+    modelSelectEl.value = previous;
+    updateMobileModelPicker();
+    modelSelectEl.disabled = false;
+    mobileModelBtnEl.disabled = false;
     return;
   }
 
@@ -149,8 +198,11 @@ function onServerMessage(message) {
     if (payload.ready) {
       hideBanner();
       send({ type: "session.list" });
+      send({ type: "models.list" });
       if (state.currentSessionId) send({ type: "session.open", sessionId: state.currentSessionId });
     } else {
+      modelSelectEl.disabled = true;
+      mobileModelBtnEl.disabled = true;
       showBanner("Mac 执行通道已断开，等待重连...");
     }
     return;
@@ -226,6 +278,30 @@ function onServerMessage(message) {
   }
 }
 
+function appendMobileModelOption(model, label) {
+  const option = document.createElement("button");
+  option.type = "button";
+  option.className = "mobile-model-option";
+  option.dataset.model = model;
+  option.textContent = label;
+  option.addEventListener("click", () => {
+    modelSelectEl.value = model;
+    updateMobileModelPicker();
+    mobileModelDialogEl.close();
+  });
+  mobileModelOptionsEl.appendChild(option);
+}
+
+function updateMobileModelPicker() {
+  const selectedOption = modelSelectEl.selectedOptions[0];
+  mobileModelLabelEl.textContent = selectedOption?.textContent || "后端默认";
+  for (const option of mobileModelOptionsEl.querySelectorAll(".mobile-model-option")) {
+    const selected = option.dataset.model === modelSelectEl.value;
+    option.classList.toggle("selected", selected);
+    option.setAttribute("aria-pressed", String(selected));
+  }
+}
+
 function createSession() {
   closeMobileDrawers();
   state.currentSessionId = null;
@@ -252,6 +328,7 @@ function sendMessage() {
   send({
     type: "message.send",
     sessionId: state.currentSessionId,
+    model: modelSelectEl.value || null,
     text
   });
 
